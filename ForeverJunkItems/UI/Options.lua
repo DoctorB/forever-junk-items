@@ -331,7 +331,7 @@ local function build()
         function() return ns.Money(db().greyMinValue) end,
         function(d) db().greyMinValue = UI.StepGrey(db().greyMinValue, d); UI.Refresh() end)
     ry = stepperRow(looting, ry, "Free bag slots to keep",
-        "Then only quest items, greens and better, bags and your materials",
+        "Then only what matters most",
         "When only this many free slots are left, just quest items, green or better items, bags and "
         .. "your profession materials are looted. Items that join a stack you already carry are always looted.",
         function() return tostring(db().reserveSlots) end,
@@ -376,7 +376,7 @@ local function build()
     frame.professions = professions
     refreshers[#refreshers + 1] = function()
         local list = ns.Professions.Describe()
-        professions:SetText(list and ("Your professions: " .. list .. ". Their materials are always looted.")
+        professions:SetText(list and ("Professions: " .. list .. " (materials always looted).")
             or "Your professions: none found yet. Open your skills (K) once if the Professions header is folded.")
     end
 end

@@ -106,6 +106,10 @@ function Style.CrossButton(parent, size, crossSize, boxed, onClick)
     return button
 end
 
+-- Light knob on the gold track: on and off read at a glance (in game 2026-12-09
+-- the dark knob was hard to see).
+local KNOB_ON = { 0.98, 0.96, 0.90 }
+
 -- Flat on/off switch: a 36x20 track with a knob, gold when on, grey when off.
 -- onClick receives the new state.
 function Style.Switch(parent, onClick)
@@ -115,17 +119,17 @@ function Style.Switch(parent, onClick)
     switch.track = switch:CreateTexture(nil, "BACKGROUND")
     switch.track:SetAllPoints()
     switch.knob = switch:CreateTexture(nil, "ARTWORK")
-    switch.knob:SetSize(14, 14)
+    switch.knob:SetSize(16, 16)
     Style.Hover(switch, 0.06)
     function switch.SetOn(self, on)
         self.on = on and true or false
         rgb(self.track, self.on and P.gold or P.track)
-        rgb(self.knob, self.on and P.ink or P.knobOff)
+        rgb(self.knob, self.on and KNOB_ON or P.knobOff)
         self.knob:ClearAllPoints()
         if self.on then
-            self.knob:SetPoint("RIGHT", self, "RIGHT", -3, 0)
+            self.knob:SetPoint("RIGHT", self, "RIGHT", -2, 0)
         else
-            self.knob:SetPoint("LEFT", self, "LEFT", 3, 0)
+            self.knob:SetPoint("LEFT", self, "LEFT", 2, 0)
         end
     end
     switch:SetScript("OnClick", function(self)

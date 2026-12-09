@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 - 2026-12-09
+
+- **Tidier options window**: shorter lines under "Free bag slots to keep"
+  and at the bottom, so nothing is cramped, and on/off switches that are
+  easier to read at a glance.
+
 ## 1.3.0 - 2026-12-09
 
 - **A new, cleaner options window.** A dark, simple layout: the switch at the
