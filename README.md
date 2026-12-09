@@ -59,7 +59,7 @@ Type **/fji** or click the **minimap button** to open the options
 - a short chat line listing what was left behind,
 - a chime when a **rare (blue) or better** item drops, so you do not miss it,
 - your **Always loot** and **Never loot** lists: drag an item from your bags
-  onto a list, click it on the list to remove it,
+  onto a list, click the cross next to it to remove it,
 - show or hide the minimap button.
 
 The window also shows the professions it found for your character and how

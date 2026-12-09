@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 - 2026-12-09
+
+- **A new, cleaner options window.** A dark, simple layout: the switch at the
+  top turns the add-on on or off and shows what was left behind this
+  session, and every setting is a switch or a - / + button.
+- **Remove items from your lists with one click** on the cross next to them.
+  Your Always loot and Never loot lists now sit side by side, with item icons.
+
 ## 1.2.1 - 2026-11-21
 
 - **No more error messages while looting.** In some places the game hides
