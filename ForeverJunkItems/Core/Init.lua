@@ -51,6 +51,49 @@ function ns.Print(message)
     if DEFAULT_CHAT_FRAME then DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. message) end
 end
 
+-- On Forever some client values are secret (in instances, battlegrounds and
+-- combat). Lua may hold them but not compare them, do arithmetic or string
+-- work with them or use them as table keys, and type() still reports the
+-- real type: the check must come before anything else touches the value.
+-- A check that fails counts as secret.
+function ns.IsSecret(value)
+    if type(issecretvalue) ~= "function" then return false end
+    local ok, secret = pcall(issecretvalue, value)
+    return not ok or secret == true
+end
+
+-- The value, or nil (unknown) when it is secret.
+function ns.Plain(value)
+    if ns.IsSecret(value) then return nil end
+    return value
+end
+
+-- Errors are caught so they never reach the game's error window: the last
+-- few are kept since login (ns.errors) and the player is told once.
+ns.errors = {}
+local MAX_ERRORS = 20
+local told = false
+
+function ns.NoteError(where, err)
+    local text = ns.Plain(err)
+    text = type(text) == "string" and text:sub(1, 300) or "unknown error"
+    if #ns.errors >= MAX_ERRORS then table.remove(ns.errors, 1) end
+    ns.errors[#ns.errors + 1] = { where = tostring(where), message = text }
+    if not told then
+        told = true
+        pcall(ns.Print, "something went wrong and was skipped. If a loot window opens, loot it by hand; "
+            .. "the next loot is filtered as usual.")
+    end
+end
+
+-- Calls fn(...) protected. Returns true when it ran without an error.
+function ns.Safely(where, fn, ...)
+    local ok, err = pcall(fn, ...)
+    if ok then return true end
+    pcall(ns.NoteError, where, err)
+    return false
+end
+
 -- "1g 2s 3c" from copper.
 function ns.Money(copper)
     copper = math.floor(tonumber(copper) or 0)
@@ -64,6 +107,7 @@ end
 
 -- Item ID from a number, an "item:123" string or a full item link.
 function ns.ItemID(value)
+    value = ns.Plain(value)
     if type(value) == "number" then return value > 0 and math.floor(value) or nil end
     if type(value) ~= "string" then return nil end
     local id = value:match("item:(%d+)") or value:match("^%s*(%d+)%s*$")

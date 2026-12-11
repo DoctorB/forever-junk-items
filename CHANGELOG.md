@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **No more error messages while looting in dungeons, battlegrounds and
+  combat.** There the game sometimes hides details about an item (how many,
+  its quality, its price). The add-on now simply takes any item it cannot
+  judge, as it already does for items it does not know yet.
+- **If something ever goes wrong, you can still loot.** The usual loot window
+  opens so you can pick things up by hand, a short note appears in chat once,
+  and the next corpse is filtered as usual.
+
 ## 1.3.1 - 2026-12-09
 
 - **Tidier options window**: shorter lines under "Free bag slots to keep"

@@ -63,9 +63,16 @@ end
 
 ns.Handlers = handlers
 
+-- Handlers run protected: an error never reaches the game's error window,
+-- and one in the loot flow hands the loot back to the player.
 frame:SetScript("OnEvent", function(_, event, ...)
     local handler = handlers[event]
-    if handler then handler(...) end
+    if not handler then return end
+    if event:sub(1, 5) == "LOOT_" then
+        ns.Looter.Guarded(event, handler, ...)
+    else
+        ns.Safely(event, handler, ...)
+    end
 end)
 
 for event in pairs(handlers) do

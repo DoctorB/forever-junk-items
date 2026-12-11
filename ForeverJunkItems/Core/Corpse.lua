@@ -17,16 +17,9 @@ local function gatherLines()
 end
 
 -- On Forever some unit and tooltip values are secret (in game 2026-11-21:
--- the corpse GUID and its tooltip lines while looting). Lua may hold them
--- but not compare them or use them as table keys: they count as unknown.
-local function plain(value)
-    if value == nil then return nil end
-    if type(issecretvalue) == "function" then
-        local ok, secret = pcall(issecretvalue, value)
-        if not ok or secret then return nil end
-    end
-    return value
-end
+-- the corpse GUID and its tooltip lines while looting): they count as
+-- unknown (Core/Init.lua, ns.Plain).
+local plain = ns.Plain
 Corpse.plain = plain
 
 local function guidKind(guid)
@@ -37,7 +30,7 @@ end
 -- { [guid] = true } of every loot slot's source, or nil when the client
 -- cannot say.
 function Corpse.Sources(slotCount)
-    if type(GetLootSourceInfo) ~= "function" then return nil end
+    if type(GetLootSourceInfo) ~= "function" or type(slotCount) ~= "number" then return nil end
     local sources, any = {}, false
     for slot = 1, slotCount do
         local ok, guid = pcall(GetLootSourceInfo, slot)
@@ -55,7 +48,7 @@ end
 function Corpse.IsCreatureLoot(sources)
     if type(IsFishingLoot) == "function" then
         local ok, fishing = pcall(IsFishingLoot)
-        if ok and fishing then return false end
+        if ok and plain(fishing) then return false end
     end
     if not sources then return true end
     for guid in pairs(sources) do

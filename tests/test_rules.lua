@@ -41,6 +41,10 @@ settings.greyMinValue = 500
 -- Unknown data: always taken.
 H.Equal(select(2, decide({ itemID = 1, quality = 0 })), "unknown", "grey with an unknown price is taken")
 H.Equal(select(2, decide({ itemID = 1 })), "unknown", "unknown quality is taken")
+H.Equal(select(2, decide({ itemID = 1, quality = 0, sellPrice = 3 })), "unknown",
+    "a grey that sells, in a stack of unknown size, is taken")
+H.Equal(select(2, decide({ itemID = 1, quality = 0, sellPrice = 0 })), "junk",
+    "a worthless grey stays whatever the stack size")
 
 -- Profession materials.
 H.Equal(select(2, decide({ itemID = 7, quality = 1 }, { own = { [7] = true }, tight = true })), "profession",

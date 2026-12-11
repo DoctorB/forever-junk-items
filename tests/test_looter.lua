@@ -246,4 +246,157 @@ H.Equal(ns.db.rareSound, false, "/fji sound off")
 ns.Commands.Run("sound on")
 H.Equal(ns.db.rareSound, true, "/fji sound on")
 
+-- 16. Secret values (instances, battlegrounds, combat): comparing them,
+-- doing sums or string work with them or using them as keys raises an
+-- error, and type() still reports the real type. Every slot value is
+-- checked first and a secret one counts as unknown: the item is taken.
+ns = boot()
+green = H.Item(102, { quality = 2, sellPrice = 900 })
+grey = H.Item(100, { quality = 0, sellPrice = 3 })
+white = H.Item(101, { quality = 1, sellPrice = 10, stack = 20 })
+meat = H.Item(2672, { quality = 1, stack = 10 })
+local SECRET_VALUE = newproxy(true)
+do
+    local mt = getmetatable(SECRET_VALUE)
+    local function refuse() error("secret value used") end
+    for _, event in ipairs({ "__index", "__eq", "__lt", "__le", "__add", "__sub", "__mul", "__div",
+                             "__mod", "__unm", "__concat", "__len", "__call" }) do
+        mt[event] = refuse
+    end
+end
+local secretChecks = 0
+_G.issecretvalue = function(value)
+    secretChecks = secretChecks + 1
+    return rawequal(value, SECRET_VALUE)
+end
+local SECRET = SECRET_VALUE
+
+-- ns.Plain: issecretvalue is asked before anything else touches the value
+-- (even nil goes through it), and a failing check counts as secret.
+secretChecks = 0
+H.Equal(ns.Plain(nil), nil, "Plain(nil)")
+H.Equal(secretChecks, 1, "nil is checked with issecretvalue too: the check comes first")
+H.Check(ns.Plain(SECRET) == nil, "a secret value is nil (unknown)")
+H.Equal(ns.Plain("x"), "x", "a plain value is kept")
+H.Check(ns.Corpse.plain == ns.Plain, "the corpse checks use the same function")
+local realCheck = _G.issecretvalue
+_G.issecretvalue = function() error("check failed") end
+H.Equal(ns.Plain("x"), nil, "a failing check counts as secret")
+_G.issecretvalue = realCheck
+
+local junk = H.Item(300, { quality = 0, sellPrice = 3 })      -- worthless grey: normally left
+H.OpenLoot({ [1] = { link = junk, quality = 0, quantity = SECRET } })
+H.Check(H.Taken(1), "secret quantity: no error, the grey is taken (unknown stack value)")
+H.Fire("LOOT_CLOSED")
+H.OpenLoot({ [1] = { link = junk, quality = SECRET } })
+H.Check(H.Taken(1), "secret quality: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.OpenLoot({ [1] = { link = SECRET, quality = 0 } })
+H.Advance(1) -- no item ID: its price never arrives
+H.Check(H.Taken(1), "secret link: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.OpenLoot({ [1] = { link = junk, quality = 0, questID = SECRET } })
+H.Check(H.Taken(1), "secret quest ID: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.OpenLoot({ [1] = { link = junk, quality = 0, quest = SECRET } })
+H.Check(H.Taken(1), "secret quest flag: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.items[300].sellPrice = SECRET
+H.OpenLoot({ [1] = { link = junk, quality = 0 } })
+H.Check(H.Taken(1), "secret sell price: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.items[300].sellPrice = 3
+H.bags[0].free = SECRET -- would be "few slots left" if it were read as 0
+H.OpenLoot({ [1] = { link = white, quality = 1 } })
+H.Check(H.Taken(1), "secret free bag slots: no limit applied, white taken")
+H.Fire("LOOT_CLOSED")
+H.bags[0].free = 10
+H.bagCount[2672] = SECRET
+H.OpenLoot({ [1] = { link = meat, quality = 1 } })
+H.Check(H.Taken(1), "secret bag count: no error, taken")
+H.Fire("LOOT_CLOSED")
+H.bagCount[2672] = nil
+-- Secret slot count: the add-on stays out of the way and the game's window opens.
+local realCount = _G.GetNumLootItems
+_G.GetNumLootItems = function() return SECRET end
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = junk, quality = 0 } })
+H.Equal(#H.lootCalls, 0, "secret slot count: nothing requested")
+H.Equal(H.closed, 0, "secret slot count: loot left open")
+H.Equal(H.lootFrameOpened, 1, "secret slot count: the game's window opens")
+H.Fire("LOOT_CLOSED")
+_G.GetNumLootItems = realCount
+H.Equal(#ns.errors, 0, "no error was raised by any secret value")
+H.Check(not H.LastChat():find("went wrong"), "nothing to tell the player")
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = junk, quality = 0 } })
+H.Check(not H.Taken(1) and H.closed == 1, "plain values again: junk stays, loot closed")
+_G.issecretvalue = nil
+
+-- 17. An error inside the loot flow: Blizzard's window is given back so the
+-- player can loot by hand, the state is reset, the error is kept and told
+-- once, and the next loot is filtered again. Nothing reaches the game's
+-- error window (here: the event would raise out of H.Fire).
+local function told()
+    local n = 0
+    for _, line in ipairs(H.chat) do if line:find("went wrong") then n = n + 1 end end
+    return n
+end
+local realDecide = ns.Rules.Decide
+ns.Rules.Decide = function() error("boom in the rules") end
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = green, quality = 2 }, [2] = { link = grey, quality = 0 } })
+ns.Rules.Decide = realDecide
+H.Equal(H.lootFrameOpened, 1, "error while judging: the loot window opens")
+H.Equal(H.closed, 0, "error while judging: loot left to the player")
+H.Check(LootFrame:IsEventRegistered("LOOT_OPENED"), "window events handed back")
+H.Equal(ns.Looter.state.open, false, "loot state reset")
+H.Equal(#ns.errors, 1, "error kept")
+H.Check(ns.errors[1].message:find("boom in the rules"), "with its message")
+H.Equal(told(), 1, "player told once")
+H.Fire("LOOT_CLOSED")
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = green, quality = 2 }, [2] = { link = grey, quality = 0 } })
+H.Check(H.Taken(1) and not H.Taken(2) and H.closed == 1 and H.lootFrameOpened == 0, "next loot filtered again")
+
+-- Error in the report at LOOT_CLOSED: the state was already reset.
+local realRefresh = ns.UI.Refresh
+ns.UI.Refresh = function() error("boom in the report") end
+H.OpenLoot({ [1] = { link = green, quality = 2 }, [2] = { link = grey, quality = 0 } })
+ns.UI.Refresh = realRefresh
+H.Equal(#ns.errors, 2, "report error kept")
+H.Equal(ns.Looter.state.open, false, "report error: loot state not left open")
+H.Check(LootFrame:IsEventRegistered("LOOT_OPENED"), "report error: window events handed back")
+H.Equal(told(), 1, "still told only once")
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = green, quality = 2 }, [2] = { link = grey, quality = 0 } })
+H.Check(H.Taken(1) and not H.Taken(2) and H.closed == 1, "next loot filtered after a report error")
+
+-- Error in a timer (the retry of a lost request), after LOOT_OPENED: the
+-- hidden window is shown through Blizzard's own handler.
+local realLootSlot = _G.LootSlot
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = green, quality = 2, stuck = true } })
+_G.LootSlot = function() error("boom in the retry") end
+H.Advance(0.5)
+_G.LootSlot = realLootSlot
+H.Equal(#ns.errors, 3, "timer error kept")
+H.Equal(H.lootFrameOpened, 1, "timer error: the loot window is shown")
+H.Equal(ns.Looter.state.open, false, "timer error: loot state reset")
+H.Advance(2)
+H.Equal(H.closed, 0, "the give-up timer of that loot does nothing")
+H.Fire("LOOT_CLOSED")
+H.lootFrameOpened, H.closed = 0, 0
+H.OpenLoot({ [1] = { link = green, quality = 2 }, [2] = { link = grey, quality = 0 } })
+H.Check(H.Taken(1) and not H.Taken(2) and H.closed == 1 and H.lootFrameOpened == 0, "next loot filtered after a timer error")
+
+-- Errors outside the loot flow are caught too, and the list stays short.
+local realScan = ns.Professions.Scan
+ns.Professions.Scan = function() error("boom in the scan") end
+for _ = 1, 30 do H.Fire("SKILL_LINES_CHANGED") end
+ns.Professions.Scan = realScan
+H.Equal(#ns.errors, 20, "at most 20 errors kept")
+H.Equal(ns.errors[20].where, "SKILL_LINES_CHANGED", "the newest kept last")
+H.Equal(told(), 1, "one chat line per login")
+
 H.Done("test_looter")

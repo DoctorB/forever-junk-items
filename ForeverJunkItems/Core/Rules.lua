@@ -2,6 +2,7 @@
 --
 -- Rules.Decide(item, ctx) -> take (boolean), reason (string)
 --   item: { money, itemID, quality, quantity, quest, classID, sellPrice }
+--         (nil = unknown, also for a value the client keeps secret)
 --   ctx:  { settings, own = { [itemID] = true }, tight = boolean,
 --           stacksOnto = function(itemID, quantity) -> boolean }
 --
@@ -37,5 +38,7 @@ function Rules.Decide(item, ctx)
     if type(item.sellPrice) ~= "number" then return true, "unknown" end
     local value = item.sellPrice * math.max(1, item.quantity or 1)
     if value > 0 and value >= (settings.greyMinValue or 0) then return true, "value" end
+    -- A grey that sells, in a stack of unknown size: it might be worth it.
+    if item.sellPrice > 0 and type(item.quantity) ~= "number" then return true, "unknown" end
     return false, "junk"
 end

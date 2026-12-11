@@ -40,14 +40,35 @@ local function call(fn, ...)
     return unpack(results, 2)
 end
 
-local function isItemSlot(slot)
-    if type(GetLootSlotType) == "function" then return call(GetLootSlotType, slot) == SLOT_ITEM end
-    return call(GetLootSlotLink, slot) ~= nil
+-- Every value read from the client goes through plain(): a secret one
+-- becomes nil, which the rules treat as unknown (and take the item).
+local plain = ns.Plain
+
+local function number(value)
+    value = plain(value)
+    return type(value) == "number" and value or nil
 end
 
+-- A slot whose type is secret counts as money: taken, no bag space needed.
+local function isItemSlot(slot)
+    if type(GetLootSlotType) == "function" then return plain(call(GetLootSlotType, slot)) == SLOT_ITEM end
+    return plain(call(GetLootSlotLink, slot)) ~= nil
+end
+
+-- A secret answer counts as "still there".
 local function hasItem(slot)
-    if type(LootSlotHasItem) == "function" then return call(LootSlotHasItem, slot) and true or false end
-    return call(GetLootSlotInfo, slot) ~= nil
+    if type(LootSlotHasItem) == "function" then
+        local has = call(LootSlotHasItem, slot)
+        if ns.IsSecret(has) then return true end
+        return has and true or false
+    end
+    local info = call(GetLootSlotInfo, slot)
+    return ns.IsSecret(info) or info ~= nil
+end
+
+-- Number of loot slots, or nil when the client does not say.
+local function slotCount()
+    return number(call(GetNumLootItems))
 end
 
 -- The game is taking everything itself (its Auto Loot, or the key held).
@@ -61,22 +82,28 @@ end
 local function masterLootThreshold()
     if type(GetLootMethod) ~= "function" then return nil end
     local method, partyMaster, raidMaster = call(GetLootMethod)
-    if method ~= "master" then return nil end
-    local mine = partyMaster == 0 or (raidMaster and UnitIsUnit("raid" .. raidMaster, "player"))
+    if plain(method) ~= "master" then return nil end
+    partyMaster, raidMaster = number(partyMaster), number(raidMaster)
+    local mine = partyMaster == 0 or (raidMaster and plain(call(UnitIsUnit, "raid" .. raidMaster, "player")))
     if not mine then return nil end
-    return call(GetLootThreshold) or 2
+    return number(call(GetLootThreshold)) or 2
 end
 
 -- What the rules need to know about one slot.
 function Looter.ReadSlot(slot)
     local _, _, quantity, _, quality, locked, isQuest, questID = call(GetLootSlotInfo, slot)
-    local item = { slot = slot, quantity = quantity or 1, quality = quality, locked = locked,
-                   quest = (isQuest or (questID and questID > 0)) and true or false }
+    -- A secret quest flag might hide a quest item: it counts as one.
+    local quest = ns.IsSecret(isQuest) or ns.IsSecret(questID) or isQuest
+    quantity, quality, questID = number(quantity), number(quality), number(questID)
+    -- quantity or quality nil: unknown (the rules then take the item).
+    local item = { slot = slot, quantity = quantity, quality = quality, locked = plain(locked),
+                   quest = (quest or (questID and questID > 0)) and true or false }
     if not isItemSlot(slot) then
         item.money = true
         return item
     end
-    item.link = call(GetLootSlotLink, slot)
+    local link = plain(call(GetLootSlotLink, slot))
+    item.link = type(link) == "string" and link or nil
     item.itemID = ns.ItemID(item.link)
     if item.itemID then
         if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
@@ -85,15 +112,15 @@ function Looter.ReadSlot(slot)
         local instant = itemAPI("GetItemInfoInstant")
         if instant then
             local _, _, _, _, _, classID = call(instant, item.itemID)
-            item.classID = classID
+            item.classID = number(classID)
         end
         local info = itemAPI("GetItemInfo")
         if info then
             local name, _, _, _, _, _, _, _, _, _, sellPrice, _, _, bindType = call(info, item.itemID)
-            if name then
+            if plain(name) then
                 item.cached = true
-                item.sellPrice = sellPrice
-                item.bind = bindType
+                item.sellPrice = number(sellPrice)
+                item.bind = number(bindType)
             end
         end
     end
@@ -182,8 +209,17 @@ local function showWindow()
 end
 Looter.ShowWindow = showWindow
 
+-- Runs fn(...) protected. On an error the loot is handed back to the
+-- player (Looter.Recover) and the error is noted once (Core/Init.lua).
+local function guarded(where, fn, ...)
+    if not ns.Safely(where, fn, ...) then ns.Safely("recover", Looter.Recover) end
+end
+Looter.Guarded = guarded
+
 local function after(seconds, fn)
-    if C_Timer and C_Timer.After then C_Timer.After(seconds, fn) end
+    if C_Timer and C_Timer.After then
+        C_Timer.After(seconds, function() guarded("loot timer", fn) end)
+    end
 end
 
 -- Closing the loot before LOOT_OPENED has gone by would let that event
@@ -220,14 +256,17 @@ end
 local function retry(id)
     if not L.open or L.id ~= id then return end
     for slot in pairs(L.requested) do
-        if hasItem(slot) and not select(6, call(GetLootSlotInfo, slot)) then LootSlot(slot) end
+        if hasItem(slot) and not plain(select(6, call(GetLootSlotInfo, slot))) then LootSlot(slot) end
     end
 end
 
 local function giveUp(id)
     if not L.open or L.id ~= id or L.windowNeeded or L.pending == 0 then return end
     for slot in pairs(L.requested) do
-        if hasItem(slot) then L.missed[#L.missed + 1] = call(GetLootSlotLink, slot) end
+        if hasItem(slot) then
+            local link = plain(call(GetLootSlotLink, slot))
+            if type(link) == "string" then L.missed[#L.missed + 1] = link end
+        end
     end
     L.pending = 0
     close()
@@ -249,7 +288,12 @@ local MAX_WAITS, WAIT = 3, 0.15 -- item data the client has not cached yet
 
 local function run(id)
     if not L.open or L.id ~= id then return end
-    local count = call(GetNumLootItems) or 0
+    local count = slotCount()
+    if not count then
+        -- The client does not say how many slots: the player loots in the window.
+        showWindow()
+        return
+    end
     local ctx = context(ns.db, L.gatherKey)
     if L.notCorpse then ctx.takeAll = true end
     local take, leave, needWindow, unknown, notable = Looter.Plan(count, ctx)
@@ -286,8 +330,10 @@ function Looter.OnReady(autoLoot)
     wipe(L.left)
     wipe(L.missed)
     local settings = ns.db
-    if not settings or not settings.enabled or Looter.GameAutoLoots(autoLoot) then return end
-    local sources = ns.Corpse.Sources(call(GetNumLootItems) or 0)
+    if not settings or not settings.enabled or Looter.GameAutoLoots(plain(autoLoot)) then return end
+    local count = slotCount()
+    if not count then return end -- unknown: the game's window, unfiltered
+    local sources = ns.Corpse.Sources(count)
     L.notCorpse = not ns.Corpse.IsCreatureLoot(sources)
     L.gatherKey = nil
     if not L.notCorpse and settings.gatherCorpses then
@@ -356,10 +402,30 @@ local function report()
     if ns.UI and ns.UI.Refresh then ns.UI.Refresh() end
 end
 
-function Looter.OnClosed()
-    giveBackWindow()
-    if L.open and L.ours then report() end
-    L.open, L.ours, L.windowNeeded, L.closeOnOpen = false, false, false, false
+local function reset()
+    L.open, L.ours, L.windowNeeded, L.opened, L.closeOnOpen = false, false, false, false, false
     L.pending = 0
     wipe(L.requested)
+end
+
+-- The state is reset before the report, so a failing report cannot leave
+-- the add-on thinking a loot is still open.
+function Looter.OnClosed()
+    giveBackWindow()
+    local ours = L.open and L.ours
+    reset()
+    if ours then report() end
+end
+
+-- After an error: Blizzard's loot window is given back (and shown when
+-- the loot is open) so the player can loot by hand, and the state starts
+-- clean so the next loot is filtered again. Pending timers see a new id.
+function Looter.Recover()
+    local open = L.open
+    L.ours = false
+    L.id = L.id + 1
+    if open then pcall(showWindow) else pcall(giveBackWindow) end
+    reset()
+    wipe(L.left)
+    wipe(L.missed)
 end
