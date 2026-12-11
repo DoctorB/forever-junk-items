@@ -3,7 +3,7 @@ local ADDON, ns = ...
 
 ns.NAME = "ForeverJunkItems"
 ns.TITLE = "Forever Junk Items"
-ns.VERSION = "1.3.1"
+ns.VERSION = "1.3.2"
 
 -- Account-wide settings. Money values are in copper.
 ns.DEFAULTS = {

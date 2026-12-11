@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.2 - 2026-12-11
 
 - **No more error messages while looting in dungeons, battlegrounds and
   combat.** There the game sometimes hides details about an item (how many,
